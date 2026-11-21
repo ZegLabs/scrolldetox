@@ -7,7 +7,7 @@
  *   pnpm canary --no-fixtures            don't refresh test fixtures on success
  *
  * Writes tools/canary/out/<timestamp>/<platform>/{report.json,summary.md,*.png,fixtures/} and
- * out/<timestamp>/outcomes.json ({ "<platform>": "pass" | "breakage" | "auth" | "infra" }).
+ * out/<timestamp>/outcomes.json ({ "<platform>": "pass" | "warn" | "breakage" | "auth" | "infra" }).
  * Exit code: 1 if any platform broke (repair needed), else 2 if any needs a login, else 3 if any
  * infra error, else 0.
  */
@@ -19,9 +19,10 @@ import { EXIT, EXTENSION_OUT, EXTENSION_PKG, fixturesDir, OUT_ROOT, profileDir, 
 import { CANARY_PLATFORMS } from './platforms/index.ts';
 import { sanitizePage } from './sanitize.ts';
 import { remoteRulesScenario } from './shared.ts';
-import type { CanaryPlatform, Check, ScenarioContext, ScenarioResult } from './types.ts';
+import type { CanaryPlatform, Check, ScenarioContext, ScenarioResult, Status } from './types.ts';
 
-type Outcome = 'pass' | 'breakage' | 'auth' | 'infra';
+/** warn = works but worse than the platform alone: tell a human, never auto-repair (exit 0). */
+type Outcome = 'pass' | 'warn' | 'breakage' | 'auth' | 'infra';
 
 interface Report {
   platform: string;
@@ -29,7 +30,7 @@ interface Report {
   finishedAt?: string;
   outcome: Outcome;
   rulesVersion: number;
-  scenarios: (ScenarioResult & { attempts: number; status: 'pass' | 'fail' | 'inconclusive' })[];
+  scenarios: (ScenarioResult & { attempts: number; status: Status })[];
   fixtures: string[];
   warnings: string[];
   error?: string;
@@ -51,11 +52,17 @@ const stamp = new Date().toISOString().replace(/[:.]/g, '-');
 const RUN_DIR = join(OUT_ROOT, stamp);
 mkdirSync(RUN_DIR, { recursive: true });
 
-const statusOf = (checks: Check[]) =>
-  checks.some((c) => c.status === 'fail') ? 'fail' : checks.some((c) => c.status === 'inconclusive') ? 'inconclusive' : 'pass';
+const statusOf = (checks: Check[]): Status =>
+  checks.some((c) => c.status === 'fail')
+    ? 'fail'
+    : checks.some((c) => c.status === 'warn')
+      ? 'warn'
+      : checks.some((c) => c.status === 'inconclusive')
+        ? 'inconclusive'
+        : 'pass';
 
 function summary(r: Report): string {
-  const icon = { pass: '✅', fail: '❌', inconclusive: '⚠️' } as const;
+  const icon = { pass: '✅', fail: '❌', inconclusive: '❔', warn: '⚠️' } as const;
   const lines = [`# ${r.platform}: ${r.outcome.toUpperCase()} — rules v${r.rulesVersion} — ${r.startedAt}`, ''];
   if (r.error) lines.push(`**Error:** ${r.error}`, '');
   for (const s of r.scenarios) {
@@ -132,7 +139,16 @@ async function runPlatform(p: CanaryPlatform): Promise<Report> {
     worker,
     rules,
     open: (path, settleMs) => goto(page, p.origin + path, settleMs),
-    settings: (features = {}) => setSettings(worker, p.id, features),
+    // Leave the site before changing settings: otherwise the open tab reacts to the change (e.g. a
+    // redirect to the Following feed) and races with the next navigation.
+    settings: async (features = {}) => {
+      await page.goto('about:blank');
+      await setSettings(worker, p.id, features);
+    },
+    disable: async () => {
+      await page.goto('about:blank');
+      await setSettings(worker, p.id, {}, false);
+    },
     remoteRules: (r) => setRemoteRules(worker, p.id, r),
   };
   const loggedOut = async () => (await p.loginState(page)) === 'out';
@@ -173,7 +189,8 @@ async function runPlatform(p: CanaryPlatform): Promise<Report> {
     const failed = report.scenarios.some((s) => s.status === 'fail');
     // On a clean pass, refresh the anonymized snapshot fixtures ("last known good").
     if (!failed && saveFixtures) await captureFixtures(p, ctx, report, OUT);
-    return done(failed ? 'breakage' : 'pass');
+    const warned = report.scenarios.some((s) => s.status === 'warn');
+    return done(failed ? 'breakage' : warned ? 'warn' : 'pass');
   } catch (e) {
     await page.screenshot({ path: join(OUT, 'error.png') }).catch(() => {});
     return done('infra', String((e as Error)?.stack ?? e));

@@ -1,6 +1,10 @@
 import type { Page, Worker } from 'playwright';
 
-export type Status = 'pass' | 'fail' | 'inconclusive';
+/**
+ * pass / fail (broken: may trigger automated repair) / inconclusive (couldn't judge) /
+ * warn (works, but worse than the platform alone; needs a human, never automated repair).
+ */
+export type Status = 'pass' | 'fail' | 'inconclusive' | 'warn';
 
 export interface Check {
   name: string;
@@ -22,6 +26,8 @@ export interface ScenarioContext {
   open(path: string, settleMs?: number): Promise<void>;
   /** Set this platform's feature overrides (others use defaults). */
   settings(features?: Record<string, boolean>): Promise<void>;
+  /** Switch ScrollDetox off entirely (for baseline measurements of the platform alone). */
+  disable(): Promise<void>;
   /** Simulate a published rules download for this platform, or clear it (null). */
   remoteRules(rules: object | null): Promise<void>;
   /** This platform's rules file from the working tree. */
@@ -55,6 +61,7 @@ export interface CanaryPlatform {
 export const pass = (name: string, detail = ''): Check => ({ name, status: 'pass', detail });
 export const fail = (name: string, detail: string): Check => ({ name, status: 'fail', detail });
 export const unsure = (name: string, detail: string): Check => ({ name, status: 'inconclusive', detail });
+export const warn = (name: string, detail: string): Check => ({ name, status: 'warn', detail });
 export const check = (name: string, ok: boolean, detail: string) => (ok ? pass(name, detail) : fail(name, detail));
 
 export async function engineState(page: Page) {

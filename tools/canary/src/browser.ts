@@ -47,8 +47,8 @@ type ChromeStorage = { chrome: { storage: Record<'sync' | 'local', { set(v: obje
  * Write extension settings the same way the popup does: ScrollDetox on, this platform on, and the
  * given feature overrides (unspecified features use the platform module's defaults).
  */
-export async function setSettings(worker: Worker, platformId: string, features: Record<string, boolean>) {
-  const settings = { enabled: true, platforms: { [platformId]: { enabled: true, features } } };
+export async function setSettings(worker: Worker, platformId: string, features: Record<string, boolean>, enabled = true) {
+  const settings = { enabled, platforms: { [platformId]: { enabled: true, features } } };
   await inWorker(worker, async (s) => {
     await (globalThis as unknown as ChromeStorage).chrome.storage.sync.set({ settings: s });
   }, settings);

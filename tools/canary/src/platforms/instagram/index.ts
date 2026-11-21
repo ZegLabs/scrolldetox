@@ -3,7 +3,7 @@
  * anonymizer and the shared checks (remote rules) are generic.
  */
 import type { Page } from 'playwright';
-import { check, count, engineState, pass, unsure, visibleCount, type CanaryPlatform, type Check, type ScenarioContext, type ScenarioResult } from '../../types.ts';
+import { check, count, engineState, fail, pass, unsure, visibleCount, warn, type CanaryPlatform, type Check, type ScenarioContext, type ScenarioResult } from '../../types.ts';
 
 /**
  * Independent oracle labels: what a human would recognise as junk in the English UI.
@@ -45,7 +45,7 @@ async function followingFeed({ page, open, settings }: ScenarioContext): Promise
 }
 
 /** Algorithmic home feed: ads + suggested hidden, stories toggle, sidebar, Reels link, smooth scrolling. */
-async function homeFeed({ page, open, settings }: ScenarioContext): Promise<ScenarioResult> {
+async function homeFeed({ page, open, settings, disable }: ScenarioContext): Promise<ScenarioResult> {
   const checks: Check[] = [];
 
   // Stories: present when allowed (positive control) ...
@@ -93,17 +93,59 @@ async function homeFeed({ page, open, settings }: ScenarioContext): Promise<Scen
     checks.push(check('stories arrows hidden too', arrowsVisible === 0, `${arrowsVisible} visible`));
   }
 
-  // Scroll the algorithmic feed while recording what was hidden and how scrolling behaved.
+  // Scrolling: measure Instagram alone first, then with ScrollDetox, and compare. Fast scripted
+  // scrolling makes Instagram itself stutter, so fixed thresholds would flag Instagram, not us.
+  await disable();
+  await open('/');
+  const base = await scrollRun(page);
   await settings({ followingFeed: false, hideStories: false });
   await open('/');
+  const m = await scrollRun(page);
+  const st = await engineState(page);
+  const t = m.tally;
+
+  if (m.posts < 15) {
+    checks.push(unsure('enough posts to judge', `only ${m.posts} posts rendered while scrolling`));
+  } else {
+    checks.push(pass('enough posts to judge', `${m.posts} posts`));
+    checks.push(check('ads are hidden (at least one caught)', (t.ad ?? 0) >= 1, `${t.ad ?? 0} ads hidden in ${m.posts} posts`));
+    checks.push(check('suggested posts are hidden (at least one caught)', (t.suggested ?? 0) >= 1, `${t.suggested ?? 0} hidden`));
+  }
+  checks.push(check('no visible post labelled Ad/Sponsored/Suggested', m.oracleVisible.length === 0, `${m.oracleVisible.length} visible`));
+  checks.push(check('feed not over-hidden', (t.shown ?? 0) >= 2, `${t.shown ?? 0} posts visible`));
+  checks.push(check('no guard tripped', !st.tripped, st.tripped ?? 'none'));
+
+  // Broken: thrown back near the top, or the feed stops loading. Worse-but-working: warnings.
+  checks.push(
+    check('never thrown back to the top', m.pulledToTop <= base.pulledToTop, `${m.pulledToTop} (Instagram alone: ${base.pulledToTop})`),
+  );
+  const progress = base.posts ? m.posts / base.posts : 1;
+  const progressDetail = `${m.posts} posts loaded vs ${base.posts} with Instagram alone`;
+  if (progress < 0.4) checks.push(fail('feed keeps loading while scrolling', progressDetail));
+  else if (progress < 0.7) checks.push(warn('feed keeps loading while scrolling', progressDetail));
+  else checks.push(pass('feed keeps loading while scrolling', progressDetail));
+  const extraBlank = m.blankRatio - base.blankRatio;
+  const blankDetail = `${Math.round(m.blankRatio * 100)}% blank samples vs ${Math.round(base.blankRatio * 100)}% with Instagram alone`;
+  if (extraBlank > 0.5) checks.push(fail('no long blank stretches', blankDetail));
+  else if (extraBlank > 0.15) checks.push(warn('no long blank stretches', blankDetail));
+  else checks.push(pass('no long blank stretches', blankDetail));
+
+  return { scenario: 'home-feed', checks, metrics: { url, scrollDetox: m, instagramAlone: base, ...st } };
+}
+
+/**
+ * Scroll the current feed like a fast human flick (15 × 2200px) while recording what was hidden,
+ * blank screens, and being thrown back near the top. Same procedure with and without ScrollDetox.
+ */
+async function scrollRun(page: Page) {
   await page.evaluate((oracle) => {
     const w = window as unknown as { __sd: Record<string, unknown> };
     const seen = new Map<string, string>();
-    const rec = { jumps: 0, blank: 0, samples: 0, oracleVisible: [] as string[] };
+    const rec = { pulledToTop: 0, blank: 0, samples: 0, oracleVisible: [] as string[] };
     w.__sd = { seen, rec };
     let last = scrollY;
     addEventListener('scroll', () => {
-      if (scrollY < last - 600) rec.jumps++;
+      if (last > 4000 && scrollY < 1500) rec.pulledToTop++;
       last = scrollY;
     });
     const header = (p: Element) => {
@@ -125,9 +167,8 @@ async function homeFeed({ page, open, settings }: ScenarioContext): Promise<Scen
         const key = p.querySelector('a[href^="/p/"], a[href^="/reel"]')?.getAttribute('href') ?? header(p).slice(0, 4).join('|');
         const verdict = p.getAttribute('data-sd-hide') ?? 'shown';
         seen.set(key, verdict);
-        const h = header(p);
         if (verdict === 'shown' && p.getBoundingClientRect().height > 0) {
-          const junk = h.find((t) => oracle.includes(t));
+          const junk = header(p).find((t) => oracle.includes(t));
           if (junk && !rec.oracleVisible.includes(key)) rec.oracleVisible.push(key);
         }
       }
@@ -141,31 +182,13 @@ async function homeFeed({ page, open, settings }: ScenarioContext): Promise<Scen
   }
   await page.waitForTimeout(1500);
 
-  const m = await page.evaluate(() => {
-    type Rec = { jumps: number; blank: number; samples: number; oracleVisible: string[] };
+  return page.evaluate(() => {
+    type Rec = { pulledToTop: number; blank: number; samples: number; oracleVisible: string[] };
     const { seen, rec } = (window as unknown as { __sd: { seen: Map<string, string>; rec: Rec } }).__sd;
     const tally: Record<string, number> = {};
     for (const v of seen.values()) tally[v] = (tally[v] ?? 0) + 1;
-    return { posts: seen.size, tally, jumps: rec.jumps, blank: rec.blank, samples: rec.samples, oracleVisible: rec.oracleVisible };
+    return { posts: seen.size, tally, pulledToTop: rec.pulledToTop, blankRatio: rec.blank / Math.max(1, rec.samples), oracleVisible: rec.oracleVisible };
   });
-  const st = await engineState(page);
-  const t = m.tally;
-  const blankRatio = m.blank / Math.max(1, m.samples);
-
-  if (m.posts < 15) {
-    checks.push(unsure('enough posts to judge', `only ${m.posts} posts rendered while scrolling`));
-  } else {
-    checks.push(pass('enough posts to judge', `${m.posts} posts`));
-    checks.push(check('ads are hidden (at least one caught)', (t.ad ?? 0) >= 1, `${t.ad ?? 0} ads hidden in ${m.posts} posts`));
-    checks.push(check('suggested posts are hidden (at least one caught)', (t.suggested ?? 0) >= 1, `${t.suggested ?? 0} hidden`));
-  }
-  checks.push(check('no visible post labelled Ad/Sponsored/Suggested', m.oracleVisible.length === 0, `${m.oracleVisible.length} visible`));
-  checks.push(check('feed not over-hidden', (t.shown ?? 0) >= 2, `${t.shown ?? 0} posts visible`));
-  checks.push(check('no guard tripped', !st.tripped, st.tripped ?? 'none'));
-  checks.push(check('scrolling never jumps back', m.jumps === 0, `${m.jumps} jumps`));
-  checks.push(check('no blank screens while scrolling', blankRatio <= 0.25, `${Math.round(blankRatio * 100)}% blank samples`));
-
-  return { scenario: 'home-feed', checks, metrics: { url, ...m, blankRatio, ...st } };
 }
 
 /** Reels tab is blocked. */
