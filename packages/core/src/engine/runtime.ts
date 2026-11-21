@@ -1,29 +1,30 @@
-import { applyDom, BASE_CSS, clearMarks, createGuardState } from './dom';
-import { BUNDLED_RULES, type Rules } from './rules';
-import { decideRoute, decideRouteOnChange } from './routes';
-import { normalizeSettings, type DetoxSettings } from './settings';
+import { applyDom, clearMarks, createGuardState, ENGINE_CSS } from './dom';
+import type { ActiveSettings } from './settings';
+import type { BaseRules, Features, PlatformAdapter, RouteDecision } from './types';
 
 const STYLE_ID = 'sd-style';
 
-export interface DetoxController {
-  update(settings: Partial<DetoxSettings>): void;
+export interface DetoxController<R extends BaseRules = BaseRules> {
+  /** Apply new settings for this platform (master switch already folded in). */
+  update(settings: ActiveSettings): void;
   /** Swap in new (already accepted) rules, e.g. after a remote update. */
-  setRules(rules: Rules): void;
+  setRules(rules: R): void;
   stop(): void;
 }
 
 /**
- * Starts the detox engine on an instagram.com page.
- * Uses only standard DOM APIs, so the same bundle can run in a browser extension,
- * an Android WebView or an iOS WKWebView user script.
+ * Starts the detox engine for one platform on the current page.
+ * Uses only standard DOM APIs, so the same bundle runs in a browser extension, an Android
+ * WebView or an iOS WKWebView user script.
  */
-export function startDetox(
+export function startDetox<R extends BaseRules>(
   win: Window,
-  initial: Partial<DetoxSettings> = {},
-  initialRules: Rules = BUNDLED_RULES,
-): DetoxController {
+  adapter: PlatformAdapter<R>,
+  initial: ActiveSettings,
+  initialRules: R = adapter.bundledRules,
+): DetoxController<R> {
   const doc = win.document;
-  let settings = normalizeSettings(initial);
+  let settings = initial;
   let rules = initialRules;
   let guard = createGuardState();
   let guardPage = '';
@@ -35,17 +36,27 @@ export function startDetox(
     if (doc.getElementById(STYLE_ID)) return;
     const style = doc.createElement('style');
     style.id = STYLE_ID;
-    style.textContent = BASE_CSS;
+    style.textContent = ENGINE_CSS + (adapter.css ?? '');
     (doc.head || doc.documentElement).appendChild(style);
   }
 
+  const featuresOf = (s: ActiveSettings): Features | null => (s.enabled ? s.features : null);
+
   /** Returns true if we navigated away (no point touching the DOM then). */
-  function checkRoute(prev?: DetoxSettings): boolean {
+  function checkRoute(prev?: ActiveSettings): boolean {
     const href = win.location.href;
     if (href === lastHref) return false;
     lastHref = href;
-    const d = prev ? decideRouteOnChange(href, prev, settings, rules) : decideRoute(href, settings, rules);
-    if (d.action === 'redirect') {
+    let url: URL;
+    try {
+      url = new URL(href);
+    } catch {
+      return false;
+    }
+    let d: RouteDecision | null = null;
+    if (prev) d = adapter.decideRouteOnChange?.(url, featuresOf(prev), featuresOf(settings), rules) ?? null;
+    if (!d && settings.enabled) d = adapter.decideRoute(url, settings.features, rules);
+    if (d?.action === 'redirect') {
       const current = win.location.pathname + win.location.search;
       if (d.to !== current) {
         win.location.replace(d.to);
@@ -60,13 +71,13 @@ export function startDetox(
     if (stopped) return;
     ensureStyle();
     if (checkRoute()) return;
-    // Guards measure one page at a time (Following feed vs algorithmic feed behave differently).
+    // Guards measure one page at a time (e.g. a following-only feed vs an algorithmic feed).
     const page = win.location.pathname + win.location.search;
     if (page !== guardPage) {
       guardPage = page;
       guard = createGuardState();
     }
-    applyDom(doc, settings, rules, { pathname: win.location.pathname, search: win.location.search }, guard);
+    applyDom(doc, adapter, settings, rules, { pathname: win.location.pathname, search: win.location.search }, guard);
   }
 
   function schedule() {
@@ -87,7 +98,7 @@ export function startDetox(
   const MO = (win as Window & typeof globalThis).MutationObserver;
   const observer = new MO(schedule);
   observer.observe(doc.documentElement, { childList: true, subtree: true });
-  // SPA navigations don't always mutate the DOM immediately; poll the URL cheaply.
+  // Single-page apps don't always mutate the DOM immediately on navigation; poll the URL cheaply.
   const urlTimer = win.setInterval(() => {
     if (win.location.href !== lastHref) schedule();
   }, 400);
@@ -98,7 +109,7 @@ export function startDetox(
   return {
     update(next) {
       const prev = settings;
-      settings = normalizeSettings({ ...settings, ...next });
+      settings = next;
       lastHref = ''; // re-evaluate the route under the new settings
       clearMarks(doc);
       ensureStyle();

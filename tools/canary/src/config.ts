@@ -6,29 +6,34 @@ export const EXTENSION_PKG = join(REPO, 'apps', 'extension');
 /** Separate build so the canary never replaces the extension loaded in your own browser. */
 export const EXTENSION_OUT = '.output-canary';
 export const EXTENSION_DIR = join(EXTENSION_PKG, EXTENSION_OUT, 'chrome-mv3');
-export const RULES_FILE = join(REPO, 'packages', 'core', 'rules', 'rules.json');
-export const FIXTURES_DIR = join(REPO, 'packages', 'core', 'test', 'fixtures');
 export const OUT_ROOT = join(REPO, 'tools', 'canary', 'out');
 
-/**
- * Browser profile holding the TEST Instagram account's login. Lives outside the repo so the
- * session cookie can never be committed. Override with SD_CANARY_PROFILE.
- */
-export const PROFILE_DIR =
-  process.env.SD_CANARY_PROFILE ??
-  join(process.env.LOCALAPPDATA ?? join(homedir(), '.local', 'share'), 'ScrollDetox', 'canary-profile');
+/** Where a platform module lives in the repo. */
+export const platformDir = (id: string) => join(REPO, 'packages', 'platforms', id);
+export const rulesFile = (id: string) => join(platformDir(id), 'rules', 'rules.json');
+export const fixturesDir = (id: string) => join(platformDir(id), 'test', 'fixtures');
 
-export const IG = 'https://www.instagram.com';
-/** Wide layout, so the right-hand sidebar is covered too. */
+/**
+ * Browser profile holding a platform's TEST account login (one per platform). Lives outside the
+ * repo so session cookies can never be committed. Override the root with SD_CANARY_PROFILES.
+ */
+export const profileDir = (id: string) =>
+  join(
+    process.env.SD_CANARY_PROFILES ??
+      join(process.env.LOCALAPPDATA ?? join(homedir(), '.local', 'share'), 'ScrollDetox', 'canary-profiles'),
+    id,
+  );
+
+/** Wide layout, so desktop sidebars are covered too. */
 export const VIEWPORT = { width: 1400, height: 900 };
 
 /** Exit codes, read by the daily job to decide what to do next. */
 export const EXIT = {
   PASS: 0,
-  /** Instagram changed something and ScrollDetox no longer works: hand to the repair agent. */
+  /** The platform changed something and ScrollDetox no longer works: hand to the repair agent. */
   BREAKAGE: 1,
-  /** Test account logged out or asked to verify: a human must log in again. Never auto-repair. */
+  /** A test account is logged out or asked to verify: a human must log in again. Never auto-repair. */
   AUTH: 2,
-  /** Build failed, browser didn't start, network down... Not Instagram's fault. Never auto-repair. */
+  /** Build failed, browser didn't start, network down... Not the platform's fault. Never auto-repair. */
   INFRA: 3,
 } as const;

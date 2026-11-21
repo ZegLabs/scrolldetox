@@ -13,7 +13,8 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { applyDom, BUNDLED_RULES, createGuardState, HIDE_ATTR, normalizeSettings } from '../src';
+import { applyDom, createGuardState, HIDE_ATTR } from '@scrolldetox/core';
+import { BUNDLED_RULES, instagram, on } from './helpers';
 
 // Vitest runs from the package root.
 const DIR = join(process.cwd(), 'test', 'fixtures');
@@ -22,7 +23,8 @@ const files = readdirSync(DIR).filter((f) => f.endsWith('.html'));
 interface Meta {
   path: string;
   search?: string;
-  settings?: Record<string, unknown>;
+  /** Instagram feature overrides active when the snapshot was taken. */
+  settings?: Record<string, boolean>;
 }
 
 function load(file: string): Meta {
@@ -35,9 +37,9 @@ function load(file: string): Meta {
 }
 
 function run(meta: Meta) {
-  const settings = normalizeSettings(meta.settings ?? {});
-  applyDom(document, settings, BUNDLED_RULES, { pathname: meta.path, search: meta.search ?? '' }, createGuardState());
-  return settings;
+  const settings = on(meta.settings ?? {});
+  applyDom(document, instagram, settings, BUNDLED_RULES, { pathname: meta.path, search: meta.search ?? '' }, createGuardState());
+  return settings.features;
 }
 
 /** Same header definition as the engine, written independently. */
@@ -101,7 +103,7 @@ describe.each(files)('fixture %s', (file) => {
       expect(a.closest(`[${HIDE_ATTR}]`), `nav link ${a.getAttribute('href')} must stay visible`).toBeNull();
     });
     if (meta.path.startsWith('/direct/')) {
-      expect(document.querySelectorAll(`main [${HIDE_ATTR}]:not([${HIDE_ATTR}="reels"])`).length, 'nothing in DMs is hidden').toBe(0);
+      expect(document.querySelectorAll(`main [${HIDE_ATTR}]:not([${HIDE_ATTR}="nav"])`).length, 'nothing in DMs is hidden').toBe(0);
     }
   });
 });

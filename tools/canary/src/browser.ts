@@ -1,5 +1,5 @@
 import { chromium, type BrowserContext, type Page, type Worker } from 'playwright';
-import { EXTENSION_DIR, PROFILE_DIR, VIEWPORT } from './config.ts';
+import { EXTENSION_DIR, VIEWPORT } from './config.ts';
 
 export interface Session {
   context: BrowserContext;
@@ -12,9 +12,9 @@ export interface Session {
  * allows side-loading extensions from the command line, so the bundled build is required.
  * Headed by default: it's your own laptop once a day, and headless is likelier to draw checks.
  */
-export async function launch(opts: { headless?: boolean; withExtension?: boolean } = {}): Promise<Session> {
+export async function launch(opts: { profileDir: string; headless?: boolean; withExtension?: boolean }): Promise<Session> {
   const withExtension = opts.withExtension ?? true;
-  const context = await chromium.launchPersistentContext(PROFILE_DIR, {
+  const context = await chromium.launchPersistentContext(opts.profileDir, {
     channel: 'chromium',
     headless: opts.headless ?? false,
     viewport: VIEWPORT,
@@ -43,20 +43,24 @@ async function inWorker(worker: Worker, fn: (arg: any) => Promise<void>, arg: un
 
 type ChromeStorage = { chrome: { storage: Record<'sync' | 'local', { set(v: object): Promise<void>; remove(k: string): Promise<void> }> } };
 
-/** Write extension settings the same way the popup does; unspecified keys use defaults. */
-export async function setSettings(worker: Worker, settings: Record<string, boolean>) {
+/**
+ * Write extension settings the same way the popup does: ScrollDetox on, this platform on, and the
+ * given feature overrides (unspecified features use the platform module's defaults).
+ */
+export async function setSettings(worker: Worker, platformId: string, features: Record<string, boolean>) {
+  const settings = { enabled: true, platforms: { [platformId]: { enabled: true, features } } };
   await inWorker(worker, async (s) => {
     await (globalThis as unknown as ChromeStorage).chrome.storage.sync.set({ settings: s });
   }, settings);
 }
 
 /** Simulate a published rules download (what the background script stores), or clear it with null. */
-export async function setRemoteRules(worker: Worker, rules: object | null) {
-  await inWorker(worker, async (r) => {
+export async function setRemoteRules(worker: Worker, platformId: string, rules: object | null) {
+  await inWorker(worker, async ({ key, r }: { key: string; r: object | null }) => {
     const local = (globalThis as unknown as ChromeStorage).chrome.storage.local;
-    if (r === null) await local.remove('remoteRules');
-    else await local.set({ remoteRules: r });
-  }, rules);
+    if (r === null) await local.remove(key);
+    else await local.set({ [key]: r });
+  }, { key: `remoteRules:${platformId}`, r: rules });
 }
 
 /**
@@ -71,17 +75,4 @@ export async function goto(page: Page, url: string, settleMs = 4000) {
   }
   await page.waitForLoadState('domcontentloaded').catch(() => {});
   await page.waitForTimeout(settleMs);
-}
-
-/**
- * Logged in = Instagram's Messages link is on the page. Logged out / checkpoint = a password field
- * or a login/challenge URL. Checked by content, not by form field names, which Instagram changes.
- */
-export async function loginState(page: Page): Promise<'in' | 'out'> {
-  if (/\/accounts\/login|\/challenge\/|\/checkpoint|\/accounts\/suspended|\/auth_platform/.test(page.url())) return 'out';
-  const marker = await page
-    .waitForSelector('a[href="/direct/inbox/"], input[type="password"]', { timeout: 15_000 })
-    .catch(() => null);
-  if (!marker) return 'out';
-  return (await marker.getAttribute('type')) === 'password' ? 'out' : 'in';
 }

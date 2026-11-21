@@ -1,12 +1,13 @@
+import { acceptRules, ENGINE_VERSION } from '@scrolldetox/core';
 import { describe, expect, it } from 'vitest';
-import { acceptRules, BUNDLED_RULES, ENGINE_VERSION, type Rules } from '../src';
+import { BUNDLED_RULES, instagram, type InstagramRules } from '../src';
 
-const clone = (): Rules => JSON.parse(JSON.stringify(BUNDLED_RULES));
+const clone = (): InstagramRules => JSON.parse(JSON.stringify(BUNDLED_RULES));
 
-describe('rules.json', () => {
-  it('passes the exact gate the extension uses for remote rules', () => {
-    // If this fails, a deployed rules.json would be silently ignored by every user.
-    const r = acceptRules(BUNDLED_RULES, { newerThan: BUNDLED_RULES.version - 1, doc: document });
+describe('rules/rules.json', () => {
+  it('passes the exact gate the extension uses for downloaded rules', () => {
+    // If this fails, a published rules.json would be silently ignored by every user.
+    const r = acceptRules(BUNDLED_RULES, instagram, { newerThan: BUNDLED_RULES.version - 1, doc: document });
     expect(r).toEqual({ ok: true, rules: BUNDLED_RULES });
   });
 
@@ -15,21 +16,22 @@ describe('rules.json', () => {
   });
 });
 
-describe('acceptRules rejects unsafe or broken rules', () => {
-  const reject = (mutate: (r: Rules) => void, opts: Parameters<typeof acceptRules>[1] = { doc: document }) => {
+describe('the gate rejects unsafe or broken Instagram rules', () => {
+  const reject = (mutate: (r: InstagramRules) => void, opts: { newerThan?: number; doc?: Document } = { doc: document }) => {
     const r = clone();
     mutate(r);
-    const res = acceptRules(r, opts);
+    const res = acceptRules(r, instagram, opts);
     expect(res.ok).toBe(false);
     return res.ok ? '' : res.reason;
   };
 
-  it('rejects non-objects and missing sections', () => {
-    expect(acceptRules(null).ok).toBe(false);
-    expect(acceptRules('rules').ok).toBe(false);
-    expect(acceptRules([]).ok).toBe(false);
-    reject((r) => delete (r as Partial<Rules>).labels);
-    reject((r) => delete (r as Partial<Rules>).guards);
+  it('rejects non-objects, missing sections and rules for another platform', () => {
+    expect(acceptRules(null, instagram).ok).toBe(false);
+    expect(acceptRules('rules', instagram).ok).toBe(false);
+    expect(acceptRules([], instagram).ok).toBe(false);
+    reject((r) => delete (r as Partial<InstagramRules>).labels);
+    reject((r) => delete (r as Partial<InstagramRules>).guards);
+    expect(reject((r) => ((r as { platform: string }).platform = 'tiktok'))).toMatch(/platform/);
   });
 
   it('rejects versions that are not newer, and rules for a newer engine', () => {
@@ -64,15 +66,15 @@ describe('acceptRules rejects unsafe or broken rules', () => {
   it('rejects bad routes, switches and guard values', () => {
     reject((r) => (r.routes.followingVariant = 'following&x=1'));
     reject((r) => ((r.signals as Record<string, unknown>).structuralAd = 'yes'));
-    reject((r) => (r.guards.structuralAdMaxRatio = 1));
-    reject((r) => (r.guards.structuralAdMaxRatio = 0));
-    reject((r) => (r.guards.minPosts = 1));
+    reject((r) => (r.guards.limits[0]!.maxRatio = 1));
+    reject((r) => (r.guards.limits[0]!.maxRatio = 0));
+    reject((r) => (r.guards.minItems = 1));
   });
 
   it('accepts a valid newer version', () => {
     const r = clone();
     r.version = BUNDLED_RULES.version + 1;
     r.labels.ad = [...r.labels.ad, 'Promoted'];
-    expect(acceptRules(r, { newerThan: BUNDLED_RULES.version, doc: document }).ok).toBe(true);
+    expect(acceptRules(r, instagram, { newerThan: BUNDLED_RULES.version, doc: document }).ok).toBe(true);
   });
 });

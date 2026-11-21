@@ -9,8 +9,10 @@
  */
 export interface SanitizeArgs {
   keepTexts: string[];
-  storyPrefixes: string[];
-  maxPosts: number;
+  /** aria-label prefixes whose shape is kept (names stripped), e.g. "Story by". */
+  ariaPrefixes: string[];
+  /** Keep at most this many feed items (article elements). */
+  maxItems: number;
 }
 
 export function sanitizePage(args: SanitizeArgs): string {
@@ -35,7 +37,7 @@ export function sanitizePage(args: SanitizeArgs): string {
     return '/other/';
   };
   const aria = (a: string): string => {
-    for (const p of args.storyPrefixes) if (a.startsWith(p)) return `${p} user, not seen`;
+    for (const p of args.ariaPrefixes) if (a.startsWith(p)) return `${p} user, not seen`;
     if (GENERIC_ARIA.has(a) || keep.has(a)) return a;
     return 'label';
   };
@@ -50,7 +52,7 @@ export function sanitizePage(args: SanitizeArgs): string {
 
   // Keep the first N posts only (fixtures stay small; virtualization keeps ~20 anyway).
   root.querySelectorAll('article').forEach((a, i) => {
-    if (i >= args.maxPosts) a.remove();
+    if (i >= args.maxItems) a.remove();
   });
 
   const walk = (el: Element) => {
@@ -62,6 +64,7 @@ export function sanitizePage(args: SanitizeArgs): string {
       walk(child);
     }
     const verdict = el.getAttribute('data-sd-hide');
+    // (data-sd-kind is engine bookkeeping and is dropped with the other attributes.)
     for (const attr of Array.from(el.attributes)) {
       if (!KEEP_ATTRS.has(attr.name)) el.removeAttribute(attr.name);
     }

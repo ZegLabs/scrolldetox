@@ -1,102 +1,92 @@
-import { PRODUCT_NAME, type DetoxSettings } from '@scrolldetox/core';
+import { PRODUCT_NAME, type DetoxSettings, type PlatformAdapter } from '@scrolldetox/core';
+import { adapterById, adapterForHost, PLATFORMS } from '../../platforms';
 import { activeRules } from '../../utils/rules';
 import { loadSettings, saveSettings } from '../../utils/storage';
-
-type OptionKey = Exclude<keyof DetoxSettings, 'enabled'>;
-
-interface OptionDef {
-  key: OptionKey;
-  label: string;
-  hint: string;
-  /** Only meaningful when this other option is on. */
-  dependsOn?: OptionKey;
-  /** Not meaningful when this other option is on; shows `offHint` instead. */
-  unavailableWhen?: OptionKey;
-  offHint?: string;
-}
-
-const GROUPS: { title: string; options: OptionDef[] }[] = [
-  {
-    title: 'Feed',
-    options: [
-      { key: 'followingFeed', label: 'Following only', hint: 'Newest posts from people you follow' },
-      { key: 'hideSuggested', label: 'Hide suggested posts', hint: 'No posts from accounts you don’t follow' },
-      { key: 'hideAds', label: 'Hide ads', hint: 'Remove sponsored posts' },
-      { key: 'hideFeedVideos', label: 'Hide videos in feed', hint: 'Photos only' },
-      {
-        key: 'hideStories',
-        label: 'Hide stories',
-        hint: 'Remove the stories bar',
-        unavailableWhen: 'followingFeed',
-        offHint: 'Instagram’s Following feed has no stories',
-      },
-    ],
-  },
-  {
-    title: 'Endless scrolling',
-    options: [
-      { key: 'hideReels', label: 'Block Reels', hint: 'Hide the Reels tab and the endless viewer' },
-      {
-        key: 'allowSingleReels',
-        label: 'Allow reels friends send',
-        hint: 'Open one reel at a time, no swiping',
-        dependsOn: 'hideReels',
-      },
-      { key: 'hideExplore', label: 'Hide Explore', hint: 'Search still works' },
-    ],
-  },
-];
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
 
 let settings: DetoxSettings;
+let current: PlatformAdapter = PLATFORMS[0]!;
 
-function render() {
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text = ''): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag);
+  if (className) e.className = className;
+  if (text) e.textContent = text;
+  return e;
+}
+
+function toggle(checked: boolean, disabled: boolean, onChange: (v: boolean) => void, small = true) {
+  const sw = el('span', small ? 'switch small' : 'switch');
+  const input = el('input');
+  input.type = 'checkbox';
+  input.checked = checked;
+  input.disabled = disabled;
+  input.addEventListener('change', () => onChange(input.checked));
+  const track = el('span', 'track');
+  track.append(el('span', 'thumb'));
+  sw.append(input, track);
+  return sw;
+}
+
+/** Platform chips: the current site first; others one tap away. Hidden while there's only one. */
+function renderTabs() {
+  const tabs = $('#platforms');
+  tabs.replaceChildren();
+  tabs.hidden = PLATFORMS.length < 2;
+  for (const p of PLATFORMS) {
+    const b = el('button', 'chip' + (p.id === current.id ? ' active' : ''), p.name);
+    b.addEventListener('click', () => {
+      current = p;
+      void renderAll();
+    });
+    tabs.append(b);
+  }
+}
+
+function renderOptions() {
   const root = $('#options');
   root.replaceChildren();
-  document.body.classList.toggle('off', !settings.enabled);
+  const ps = settings.platforms[current.id]!;
+  const platformOn = settings.enabled && ps.enabled;
+  document.body.classList.toggle('off', !platformOn);
 
-  for (const group of GROUPS) {
-    const section = document.createElement('section');
-    const h = document.createElement('h2');
-    h.textContent = group.title;
-    section.append(h);
+  // Per-platform switch (e.g. keep ScrollDetox on for TikTok but off for Instagram).
+  const head = el('label', 'row platform' + (settings.enabled ? '' : ' disabled'));
+  const text = el('span', 'text');
+  text.append(el('span', 'label', `Detox ${current.name}`), el('span', 'hint', ps.enabled ? 'On for this site' : 'Off for this site'));
+  head.append(text, toggle(ps.enabled, !settings.enabled, (v) => update((s) => (s.platforms[current.id]!.enabled = v))));
+  root.append(head);
 
-    for (const opt of group.options) {
-      const unavailable = opt.unavailableWhen ? settings[opt.unavailableWhen] : false;
-      const disabled = !settings.enabled || unavailable || (opt.dependsOn ? !settings[opt.dependsOn] : false);
-      const row = document.createElement('label');
-      row.className = 'row' + (opt.dependsOn ? ' sub' : '') + (disabled ? ' disabled' : '');
-
-      const text = document.createElement('span');
-      text.className = 'text';
-      const title = document.createElement('span');
-      title.className = 'label';
-      title.textContent = opt.label;
-      const hint = document.createElement('span');
-      hint.className = 'hint';
-      hint.textContent = unavailable && opt.offHint ? opt.offHint : opt.hint;
-      text.append(title, hint);
-
-      const sw = document.createElement('span');
-      sw.className = 'switch small';
-      const input = document.createElement('input');
-      input.type = 'checkbox';
-      input.checked = settings[opt.key];
-      input.disabled = disabled;
-      input.addEventListener('change', () => update({ [opt.key]: input.checked }));
-      sw.append(input, Object.assign(document.createElement('span'), { className: 'track', innerHTML: '<span class="thumb"></span>' }));
-
-      row.append(text, sw);
+  const groups = [...new Set(current.features.map((f) => f.group))];
+  for (const group of groups) {
+    const section = el('section');
+    section.append(el('h2', '', group));
+    for (const f of current.features.filter((x) => x.group === group)) {
+      const feats = ps.features;
+      const unavailable = f.unavailableWhen ? !!feats[f.unavailableWhen] : false;
+      const disabled = !platformOn || unavailable || (f.dependsOn ? !feats[f.dependsOn] : false);
+      const row = el('label', 'row' + (f.dependsOn ? ' sub' : '') + (disabled ? ' disabled' : ''));
+      const t = el('span', 'text');
+      t.append(el('span', 'label', f.label), el('span', 'hint', unavailable && f.offHint ? f.offHint : f.hint));
+      row.append(t, toggle(!!feats[f.key], disabled, (v) => update((s) => (s.platforms[current.id]!.features[f.key] = v))));
       section.append(row);
     }
     root.append(section);
   }
 }
 
-async function update(patch: Partial<DetoxSettings>) {
-  settings = { ...settings, ...patch };
-  render();
+async function renderAll() {
+  renderTabs();
+  renderOptions();
+  const { rules } = await activeRules(current, document);
+  $('#status').textContent = `v${browser.runtime.getManifest().version} · ${current.name} rules ${rules.version}`;
+}
+
+async function update(mutate: (s: DetoxSettings) => void) {
+  const next: DetoxSettings = JSON.parse(JSON.stringify(settings));
+  mutate(next);
+  settings = next;
+  renderOptions();
   try {
     await saveSettings(settings);
   } catch (err) {
@@ -105,15 +95,23 @@ async function update(patch: Partial<DetoxSettings>) {
   }
 }
 
+async function currentTabPlatform(): Promise<PlatformAdapter | undefined> {
+  try {
+    const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
+    return tab?.url ? adapterForHost(new URL(tab.url).hostname) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 async function init() {
   $('#product-name').textContent = PRODUCT_NAME;
-  const { rules } = await activeRules(document);
-  $('#status').textContent = `v${browser.runtime.getManifest().version} · rules ${rules.version}`;
   settings = await loadSettings();
+  current = (await currentTabPlatform()) ?? adapterById(PLATFORMS[0]!.id)!;
   const master = $<HTMLInputElement>('#enabled');
   master.checked = settings.enabled;
-  master.addEventListener('change', () => update({ enabled: master.checked }));
-  render();
+  master.addEventListener('change', () => update((s) => (s.enabled = master.checked)));
+  await renderAll();
 }
 
 init();

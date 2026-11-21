@@ -1,26 +1,33 @@
-import { REMOTE_RULES_KEY, RULES_URL } from '../utils/rules';
+import { PLATFORMS } from '../platforms';
+import { remoteRulesKey, RULES_BASE } from '../utils/rules';
 
 const ALARM = 'refresh-rules';
 const REFRESH_MINUTES = 6 * 60;
 
 /**
- * Downloads published rules (plain JSON data, never code) so selector fixes reach users without
- * a store release. Only a quick shape check happens here; the full check (acceptRules) runs where
- * a Document is available, and anything it rejects falls back to the built-in rules.
+ * Downloads each platform's published rules (plain JSON data, never code) so selector fixes reach
+ * users without a store release. Only a quick shape check happens here; the full gate
+ * (acceptRules) runs where a Document is available, and anything it rejects falls back to the
+ * built-in rules. Platforms update independently.
  */
 async function refreshRules() {
-  if (!RULES_URL) return;
-  try {
-    const res = await fetch(RULES_URL, { cache: 'no-store' });
-    if (!res.ok) return;
-    const json: unknown = await res.json();
-    if (!json || typeof json !== 'object' || typeof (json as { version?: unknown }).version !== 'number') return;
-    const current = (await browser.storage.local.get(REMOTE_RULES_KEY))[REMOTE_RULES_KEY] as { version?: number } | undefined;
-    if (current?.version === (json as { version: number }).version) return; // unchanged; avoid waking tabs
-    await browser.storage.local.set({ [REMOTE_RULES_KEY]: json });
-  } catch {
-    // Offline or host unreachable: keep whatever we have.
-  }
+  if (!RULES_BASE) return;
+  await Promise.all(
+    PLATFORMS.map(async (p) => {
+      try {
+        const res = await fetch(`${RULES_BASE}${p.id}.json`, { cache: 'no-store' });
+        if (!res.ok) return;
+        const json = (await res.json()) as { platform?: unknown; version?: unknown };
+        if (!json || json.platform !== p.id || typeof json.version !== 'number') return;
+        const key = remoteRulesKey(p.id);
+        const current = (await browser.storage.local.get(key))[key] as { version?: number } | undefined;
+        if (current?.version === json.version) return; // unchanged; avoid waking tabs
+        await browser.storage.local.set({ [key]: json });
+      } catch {
+        // Offline or host unreachable: keep whatever we have.
+      }
+    }),
+  );
 }
 
 export default defineBackground(() => {

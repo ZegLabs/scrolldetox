@@ -13,6 +13,9 @@ importers:
       '@scrolldetox/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@scrolldetox/platform-instagram':
+        specifier: workspace:*
+        version: link:../../packages/platforms/instagram
     devDependencies:
       typescript:
         specifier: ~5.9.3
@@ -29,6 +32,25 @@ importers:
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
+      jsdom:
+        specifier: ^31.0.1
+        version: 31.0.1
+      typescript:
+        specifier: ~5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^5.1.1
+        version: 5.1.1(@types/node@24.19.2)(jsdom@31.0.1)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0))
+
+  packages/platforms/instagram:
+    dependencies:
+      '@scrolldetox/core':
+        specifier: workspace:*
+        version: link:../../core
+    devDependencies:
+      '@types/node':
+        specifier: ^24
+        version: 24.19.2
       jsdom:
         specifier: ^31.0.1
         version: 31.0.1

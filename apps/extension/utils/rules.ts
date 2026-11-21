@@ -1,18 +1,26 @@
-import { acceptRules, BUNDLED_RULES, type Rules } from '@scrolldetox/core';
-
-/** Where published rules live. Empty disables remote updates (used by the canary build). */
-export const RULES_URL: string = import.meta.env.WXT_RULES_URL ?? '';
-export const REMOTE_RULES_KEY = 'remoteRules';
+import { acceptRules, type BaseRules, type PlatformAdapter } from '@scrolldetox/core';
 
 /**
- * Pick the rules to run with: the remote copy if it passes the same gate the test suite uses
- * and is newer than the built-in copy, otherwise the built-in copy. Needs a Document to check
+ * Where published rules live: <base><platform>.json, e.g. .../rules/v1/instagram.json.
+ * Empty disables remote updates (used by the canary build).
+ */
+export const RULES_BASE: string = import.meta.env.WXT_RULES_BASE ?? '';
+export const remoteRulesKey = (platformId: string) => `remoteRules:${platformId}`;
+
+/**
+ * Pick a platform's rules: the downloaded copy if it passes the same gate the test suite uses and
+ * is newer than the built-in copy, otherwise the built-in copy. Needs a Document to check
  * selectors, so it runs in the content script / popup, not the service worker.
  */
-export async function activeRules(doc: Document): Promise<{ rules: Rules; source: 'remote' | 'bundled'; reason?: string }> {
-  const stored = await browser.storage.local.get(REMOTE_RULES_KEY);
-  const remote = stored[REMOTE_RULES_KEY];
-  if (remote === undefined) return { rules: BUNDLED_RULES, source: 'bundled' };
-  const res = acceptRules(remote, { newerThan: BUNDLED_RULES.version, doc });
-  return res.ok ? { rules: res.rules, source: 'remote' } : { rules: BUNDLED_RULES, source: 'bundled', reason: res.reason };
+export async function activeRules(
+  adapter: PlatformAdapter,
+  doc: Document,
+): Promise<{ rules: BaseRules; source: 'remote' | 'bundled'; reason?: string }> {
+  const key = remoteRulesKey(adapter.id);
+  const remote = (await browser.storage.local.get(key))[key];
+  if (remote === undefined) return { rules: adapter.bundledRules, source: 'bundled' };
+  const res = acceptRules(remote, adapter, { newerThan: adapter.bundledRules.version, doc });
+  return res.ok
+    ? { rules: res.rules, source: 'remote' }
+    : { rules: adapter.bundledRules, source: 'bundled', reason: res.reason };
 }

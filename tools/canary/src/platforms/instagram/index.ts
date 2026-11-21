@@ -1,21 +1,9 @@
-import type { Page, Worker } from 'playwright';
-import { readFileSync } from 'node:fs';
-import { goto, setRemoteRules, setSettings } from './browser.ts';
-import { IG, RULES_FILE } from './config.ts';
-
-export type Status = 'pass' | 'fail' | 'inconclusive';
-
-export interface Check {
-  name: string;
-  status: Status;
-  detail: string;
-}
-
-export interface ScenarioResult {
-  scenario: string;
-  checks: Check[];
-  metrics: Record<string, unknown>;
-}
+/**
+ * Instagram's live checks. Only Instagram knowledge lives here; the runner, browser, reporting,
+ * anonymizer and the shared checks (remote rules) are generic.
+ */
+import type { Page } from 'playwright';
+import { check, count, engineState, pass, unsure, visibleCount, type CanaryPlatform, type Check, type ScenarioContext, type ScenarioResult } from '../../types.ts';
 
 /**
  * Independent oracle labels: what a human would recognise as junk in the English UI.
@@ -23,38 +11,10 @@ export interface ScenarioResult {
  */
 const ORACLE_JUNK = ['Ad', 'Sponsored', 'Suggested for you', 'Suggested posts'];
 
-const pass = (name: string, detail = ''): Check => ({ name, status: 'pass', detail });
-const fail = (name: string, detail: string): Check => ({ name, status: 'fail', detail });
-const unsure = (name: string, detail: string): Check => ({ name, status: 'inconclusive', detail });
-const check = (name: string, ok: boolean, detail: string) => (ok ? pass(name, detail) : fail(name, detail));
-
-const open = (page: Page, path: string) => goto(page, IG + path);
-
-async function engineState(page: Page) {
-  return page.evaluate(() => ({
-    active: document.documentElement.hasAttribute('data-sd-active'),
-    rules: document.documentElement.getAttribute('data-sd-rules'),
-    tripped: document.documentElement.getAttribute('data-sd-tripped'),
-  }));
-}
-
-/** Is any element matching `sel` actually visible on screen? */
-function visibleCount(page: Page, sel: string) {
-  return page.evaluate((s) => {
-    return Array.from(document.querySelectorAll(s)).filter((e) => {
-      const r = e.getBoundingClientRect();
-      return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden';
-    }).length;
-  }, sel);
-}
-const count = (page: Page, sel: string) => page.evaluate((s) => document.querySelectorAll(s).length, sel);
-
-// ---------------------------------------------------------------------------------------------
-
 /** Following-only feed: redirect works, feed is chronological, nothing over-hidden. */
-export async function followingFeed(page: Page, worker: Worker): Promise<ScenarioResult> {
-  await setSettings(worker, {});
-  await open(page, '/');
+async function followingFeed({ page, open, settings }: ScenarioContext): Promise<ScenarioResult> {
+  await settings();
+  await open('/');
   const url = page.url();
   await page.waitForFunction(() => document.querySelectorAll('article').length >= 3, null, { timeout: 15_000 }).catch(() => {});
   const m = await page.evaluate(() => {
@@ -73,7 +33,7 @@ export async function followingFeed(page: Page, worker: Worker): Promise<Scenari
     scenario: 'following-feed',
     metrics: { url, ...m, ...st },
     checks: [
-      check('extension active', st.active, `rules version ${st.rules}`),
+      check('extension active', st.active && st.platform === 'instagram', `platform ${st.platform}, rules ${st.rules}`),
       check('home redirects to the Following feed', /[?&]variant=following/.test(url), url),
       check('feed shows posts', m.shown >= 3, `${m.shown} of ${m.posts} posts visible`),
       m.timestamps >= 3
@@ -85,12 +45,12 @@ export async function followingFeed(page: Page, worker: Worker): Promise<Scenari
 }
 
 /** Algorithmic home feed: ads + suggested hidden, stories toggle, sidebar, Reels link, smooth scrolling. */
-export async function homeFeed(page: Page, worker: Worker): Promise<ScenarioResult> {
+async function homeFeed({ page, open, settings }: ScenarioContext): Promise<ScenarioResult> {
   const checks: Check[] = [];
 
   // Stories: present when allowed (positive control) ...
-  await setSettings(worker, { followingFeed: false, hideStories: false });
-  await open(page, '/');
+  await settings({ followingFeed: false, hideStories: false });
+  await open('/');
   const url = page.url();
   checks.push(check('stays on the normal feed when Following only is off', !/variant=following/.test(url), url));
   const storySel = '[aria-label^="Story by"]';
@@ -110,17 +70,32 @@ export async function homeFeed(page: Page, worker: Worker): Promise<ScenarioResu
       : unsure('sidebar suggestions hidden', 'no sidebar suggestions on the page'),
   );
 
-  // ... and gone when hidden.
-  await setSettings(worker, { followingFeed: false, hideStories: true });
-  await open(page, '/');
+  // ... and gone (with its arrow buttons) when hidden.
+  await settings({ followingFeed: false, hideStories: true });
+  await open('/');
   const storiesExist = await count(page, storySel);
   const storiesVisible = await visibleCount(page, storySel);
+  const arrowsVisible = await page.evaluate((sel) => {
+    const bubble = document.querySelector(sel);
+    if (!bubble) return 0;
+    // Arrow buttons near the (hidden) stories list must be hidden too.
+    let box: Element | null = bubble;
+    for (let i = 0; i < 8 && box; i++) box = box.parentElement;
+    return box
+      ? Array.from(box.querySelectorAll('button[aria-label="Next"], button[aria-label="Go back"]')).filter(
+          (b) => b.getBoundingClientRect().height > 0 && !b.closest('article'),
+        ).length
+      : 0;
+  }, storySel);
   if (!storiesShown && !storiesExist) checks.push(unsure('stories bar', 'no stories found (test account follows nobody with stories?)'));
-  else checks.push(check('stories hidden when "Hide stories" is on', storiesVisible === 0, `${storiesVisible}/${storiesExist} visible`));
+  else {
+    checks.push(check('stories hidden when "Hide stories" is on', storiesVisible === 0, `${storiesVisible}/${storiesExist} visible`));
+    checks.push(check('stories arrows hidden too', arrowsVisible === 0, `${arrowsVisible} visible`));
+  }
 
   // Scroll the algorithmic feed while recording what was hidden and how scrolling behaved.
-  await setSettings(worker, { followingFeed: false, hideStories: false });
-  await open(page, '/');
+  await settings({ followingFeed: false, hideStories: false });
+  await open('/');
   await page.evaluate((oracle) => {
     const w = window as unknown as { __sd: Record<string, unknown> };
     const seen = new Map<string, string>();
@@ -184,8 +159,7 @@ export async function homeFeed(page: Page, worker: Worker): Promise<ScenarioResu
     checks.push(check('ads are hidden (at least one caught)', (t.ad ?? 0) >= 1, `${t.ad ?? 0} ads hidden in ${m.posts} posts`));
     checks.push(check('suggested posts are hidden (at least one caught)', (t.suggested ?? 0) >= 1, `${t.suggested ?? 0} hidden`));
   }
-  const oracle = m.oracleVisible;
-  checks.push(check('no visible post labelled Ad/Sponsored/Suggested', oracle.length === 0, `${oracle.length} visible`));
+  checks.push(check('no visible post labelled Ad/Sponsored/Suggested', m.oracleVisible.length === 0, `${m.oracleVisible.length} visible`));
   checks.push(check('feed not over-hidden', (t.shown ?? 0) >= 2, `${t.shown ?? 0} posts visible`));
   checks.push(check('no guard tripped', !st.tripped, st.tripped ?? 'none'));
   checks.push(check('scrolling never jumps back', m.jumps === 0, `${m.jumps} jumps`));
@@ -195,9 +169,9 @@ export async function homeFeed(page: Page, worker: Worker): Promise<ScenarioResu
 }
 
 /** Reels tab is blocked. */
-export async function reels(page: Page, worker: Worker): Promise<ScenarioResult> {
-  await setSettings(worker, {});
-  await open(page, '/reels/');
+async function reels({ page, open, settings }: ScenarioContext): Promise<ScenarioResult> {
+  await settings();
+  await open('/reels/');
   const path = new URL(page.url()).pathname;
   return {
     scenario: 'reels',
@@ -207,9 +181,9 @@ export async function reels(page: Page, worker: Worker): Promise<ScenarioResult>
 }
 
 /** Explore grid hidden, search still usable. */
-export async function explore(page: Page, worker: Worker): Promise<ScenarioResult> {
-  await setSettings(worker, {});
-  await open(page, '/explore/');
+async function explore({ page, open, settings }: ScenarioContext): Promise<ScenarioResult> {
+  await settings();
+  await open('/explore/');
   const tileSel = 'main a[href^="/p/"], main a[href^="/reel/"], main a[href^="/reels/"]';
   const tiles = await count(page, tileSel);
   const tilesVisible = await visibleCount(page, tileSel);
@@ -229,11 +203,11 @@ export async function explore(page: Page, worker: Worker): Promise<ScenarioResul
 }
 
 /** DMs are never touched. */
-export async function directMessages(page: Page, worker: Worker): Promise<ScenarioResult> {
-  await setSettings(worker, {});
-  await open(page, '/direct/inbox/');
-  // The Reels nav link is hidden on every page by design; anything else in DMs is a bug.
-  const marks = await count(page, 'main [data-sd-hide]:not([data-sd-hide="reels"])');
+async function directMessages({ page, open, settings }: ScenarioContext): Promise<ScenarioResult> {
+  await settings();
+  await open('/direct/inbox/');
+  // Nav links to endless feeds (Reels) are hidden on every page by design; anything else in DMs is a bug.
+  const marks = await count(page, 'main [data-sd-hide]:not([data-sd-hide="nav"])');
   const st = await engineState(page);
   return {
     scenario: 'direct-messages',
@@ -242,45 +216,36 @@ export async function directMessages(page: Page, worker: Worker): Promise<Scenar
   };
 }
 
-/**
- * The update path that makes fixes instant: published rules must be picked up by open tabs and on
- * reload, and rules the gate rejects must fall back to the built-in copy.
- */
-export async function remoteRules(page: Page, worker: Worker): Promise<ScenarioResult> {
-  const bundled = JSON.parse(readFileSync(RULES_FILE, 'utf8'));
-  const v = bundled.version as number;
-  const active = () => page.evaluate(() => document.documentElement.getAttribute('data-sd-rules'));
-  const waitFor = (want: number) =>
-    page
-      .waitForFunction((w) => document.documentElement.getAttribute('data-sd-rules') === String(w), want, { timeout: 8000 })
-      .then(() => true)
-      .catch(() => false);
+export const instagram: CanaryPlatform = {
+  id: 'instagram',
+  name: 'Instagram',
+  origin: 'https://www.instagram.com',
+  loginPath: '/accounts/login/',
+  quietPath: '/direct/inbox/',
 
-  await setSettings(worker, {});
-  await setRemoteRules(worker, null);
-  await open(page, '/direct/inbox/');
-  const before = await active();
+  /** Logged in = the Messages link exists; logged out / checkpoint = password field or a login URL. */
+  async loginState(page: Page) {
+    if (/\/accounts\/login|\/challenge\/|\/checkpoint|\/accounts\/suspended|\/auth_platform/.test(page.url())) return 'out';
+    const marker = await page.waitForSelector('a[href="/direct/inbox/"], input[type="password"]', { timeout: 15_000 }).catch(() => null);
+    if (!marker) return 'out';
+    return (await marker.getAttribute('type')) === 'password' ? 'out' : 'in';
+  },
 
-  await setRemoteRules(worker, { ...bundled, version: v + 1 });
-  const live = await waitFor(v + 1);
-  await open(page, '/direct/inbox/');
-  const afterReload = await active();
+  scenarios: { followingFeed, homeFeed, reels, explore, directMessages },
 
-  const broken = { ...bundled, version: v + 2, selectors: { ...bundled.selectors, post: '*' } };
-  await setRemoteRules(worker, broken);
-  const fellBack = await waitFor(v);
+  fixtures: [
+    { name: 'live-following', path: '/', settings: {} },
+    { name: 'live-home', path: '/', settings: { followingFeed: false } },
+    { name: 'live-explore', path: '/explore/', settings: {} },
+  ],
 
-  await setRemoteRules(worker, null);
-  return {
-    scenario: 'remote-rules',
-    metrics: { bundled: v, before, afterReload },
-    checks: [
-      check('starts on the built-in rules', before === String(v), `active ${before}`),
-      check('open tabs switch to newly published rules', live, `expected ${v + 1}`),
-      check('published rules survive a reload', afterReload === String(v + 1), `active ${afterReload}`),
-      check('unsafe published rules are rejected (falls back to built-in)', fellBack, `expected ${v}`),
-    ],
-  };
-}
-
-export const SCENARIOS = { remoteRules, followingFeed, homeFeed, reels, explore, directMessages };
+  keepTexts: (rules) => {
+    const l = rules.labels as Record<string, string[]>;
+    return [
+      ...l.ad!, ...l.suggested!, ...l.follow!,
+      'Search', 'Following', 'See all', 'Verified', 'More options', 'Original audio', 'Learn more', 'Shop now', 'Book now',
+      'Install now', 'Sign up', 'Like', 'Comment', 'Share', 'Save', 'Home', 'Reels', 'Messages', 'Explore',
+    ];
+  },
+  ariaPrefixes: (rules) => (rules.labels as Record<string, string[]>).storyPrefixes!,
+};

@@ -1,6 +1,6 @@
 {
   "name": "@scrolldetox/extension",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -14,7 +14,8 @@
     "postinstall": "wxt prepare"
   },
   "dependencies": {
-    "@scrolldetox/core": "workspace:*"
+    "@scrolldetox/core": "workspace:*",
+    "@scrolldetox/platform-instagram": "workspace:*"
   },
   "devDependencies": {
     "typescript": "~5.9.3",
