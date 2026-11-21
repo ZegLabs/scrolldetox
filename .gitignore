@@ -6,3 +6,4 @@ dist/
 .env
 .env.*
 tools/canary/out/
+.cloudflare/
