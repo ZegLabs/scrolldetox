@@ -1,0 +1,23 @@
+{
+  "name": "@scrolldetox/extension",
+  "version": "0.1.3",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wxt",
+    "dev:firefox": "wxt -b firefox",
+    "build": "node scripts/make-icons.mjs && wxt build",
+    "build:firefox": "node scripts/make-icons.mjs && wxt build -b firefox",
+    "zip": "wxt zip",
+    "typecheck": "tsc --noEmit",
+    "test": "echo \"(extension has no unit tests; engine is tested in @scrolldetox/core)\"",
+    "postinstall": "wxt prepare"
+  },
+  "dependencies": {
+    "@scrolldetox/core": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "~5.9.3",
+    "wxt": "^0.21.5"
+  }
+}
