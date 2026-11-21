@@ -1,6 +1,5 @@
 import { PRODUCT_NAME, type DetoxSettings, type PlatformAdapter } from '@scrolldetox/core';
 import { adapterById, adapterForHost, PLATFORMS } from '../../platforms';
-import { activeRules } from '../../utils/rules';
 import { loadSettings, saveSettings } from '../../utils/storage';
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
@@ -78,8 +77,7 @@ function renderOptions() {
 async function renderAll() {
   renderTabs();
   renderOptions();
-  const { rules } = await activeRules(current, document);
-  $('#status').textContent = `v${browser.runtime.getManifest().version} · ${current.name} rules ${rules.version}`;
+  $('#status').textContent = `v${browser.runtime.getManifest().version}`;
 }
 
 async function update(mutate: (s: DetoxSettings) => void) {
