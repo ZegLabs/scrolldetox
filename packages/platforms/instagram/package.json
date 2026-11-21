@@ -6,7 +6,9 @@
   "description": "ScrollDetox platform module: Instagram.",
   "main": "./src/index.ts",
   "types": "./src/index.ts",
-  "exports": { ".": "./src/index.ts" },
+  "exports": {
+    ".": "./src/index.ts"
+  },
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
@@ -19,5 +21,6 @@
     "jsdom": "^31.0.1",
     "typescript": "~5.9.3",
     "vitest": "^5.1.1"
-  }
+  },
+  "displayName": "Instagram"
 }

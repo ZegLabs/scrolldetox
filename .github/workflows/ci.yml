@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -22,7 +23,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Typecheck
         run: pnpm -r typecheck
-      - name: Test (engine, rules gate, guards, snapshot fixtures)
+      - name: Test (engine, platform modules, rules gate, guards, snapshot fixtures, website)
         run: pnpm -r test
       - name: Build extension
         run: pnpm --filter @scrolldetox/core build && pnpm --filter @scrolldetox/extension build
@@ -31,3 +32,33 @@ jobs:
           name: extension-chrome-mv3
           path: apps/extension/.output/chrome-mv3
           retention-days: 14
+
+  # Publishes scrolldetox.zeglabs.com: the website AND /rules/v1/<platform>.json, which every
+  # installed extension downloads. Runs only on main and only after every test above passed, so a
+  # rules file that fails the gate can never go live.
+  deploy-web:
+    needs: test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: deploy-web
+      cancel-in-progress: false
+    env:
+      CF_SEND_TELEMETRY: 'false'
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Deploy scrolldetox.zeglabs.com (site + rules)
+        if: env.CLOUDFLARE_API_TOKEN != ''
+        run: pnpm --filter @scrolldetox/web run deploy
+      - name: Skipped (no CLOUDFLARE_API_TOKEN secret yet)
+        if: env.CLOUDFLARE_API_TOKEN == ''
+        run: echo "::notice::Add the CLOUDFLARE_API_TOKEN secret and CLOUDFLARE_ACCOUNT_ID variable to enable deploys."

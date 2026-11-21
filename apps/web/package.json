@@ -1,0 +1,17 @@
+{
+  "name": "@scrolldetox/web",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "scrolldetox.zeglabs.com: landing page, privacy policy and the published rules files.",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node scripts/build.mjs && node scripts/check.mjs",
+    "typecheck": "echo \"(static site)\"",
+    "preview": "node scripts/build.mjs && node scripts/serve.mjs",
+    "deploy": "node scripts/build.mjs && node scripts/check.mjs && cf deploy ./dist"
+  },
+  "devDependencies": {
+    "cf": "^1.0.0-rc.2"
+  }
+}
