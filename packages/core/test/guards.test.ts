@@ -103,3 +103,30 @@ describe('page-level blocks can never swallow the page', () => {
     expect(document.querySelector('input')!.closest(`[${HIDE_ATTR}]`)).toBeNull();
   });
 });
+
+describe('stories bar', () => {
+  // Mirrors Instagram's structure: the list sits in wrappers; the arrow buttons are siblings.
+  const tray = `
+    <div class="tray-outer"><div class="tray">
+      <div role="presentation"><div><ul>
+        <li><div aria-label="Story by a, not seen"></div></li><li><div aria-label="Story by b, not seen"></div></li>
+      </ul></div></div>
+      <button aria-label="Go back"></button><button aria-label="Next"></button>
+    </div></div>`;
+
+  it('hides the whole bar including its arrow buttons, but not the feed', () => {
+    document.body.innerHTML = `<main><div class="column">${tray}<div class="feed">${organic(1)}</div></div></main>`;
+    applyDom(document, { ...S, hideStories: true }, BUNDLED_RULES, '/', createGuardState());
+    expect(document.querySelector('.tray-outer')!.getAttribute(HIDE_ATTR)).toBe('stories');
+    expect(document.querySelector('button[aria-label="Next"]')!.closest(`[${HIDE_ATTR}]`)).not.toBeNull();
+    expect(document.querySelector('.column')!.hasAttribute(HIDE_ATTR)).toBe(false);
+    expect(document.querySelector('article')!.closest(`[${HIDE_ATTR}]`)).toBeNull();
+  });
+
+  it('stops before the feed column even when no posts are mounted', () => {
+    document.body.innerHTML = `<main><div class="column">${tray}<div class="feed"></div></div></main>`;
+    applyDom(document, { ...S, hideStories: true }, BUNDLED_RULES, '/', createGuardState());
+    expect(document.querySelector('.tray-outer')!.getAttribute(HIDE_ATTR)).toBe('stories');
+    expect(document.querySelector('.column')!.hasAttribute(HIDE_ATTR)).toBe(false);
+  });
+});

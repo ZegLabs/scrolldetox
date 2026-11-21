@@ -150,6 +150,22 @@ function safeToHideBlock(el: Element, doc: Document, rules: Rules): boolean {
   return true;
 }
 
+/**
+ * Grow a block to include the controls that belong to it, e.g. the stories list's ◀ ▶ buttons,
+ * which sit beside the list inside wrapper divs. Climbs while every other child of the parent is a
+ * button, and stops at the first parent holding anything else (such as the feed). Structural, so
+ * it works even when the virtualized feed has no posts mounted.
+ */
+function widenToControls(el: Element, doc: Document): Element {
+  let block = el;
+  for (let p = block.parentElement; p && p !== doc.body && p !== doc.documentElement; p = block.parentElement) {
+    const others = Array.from(p.children).filter((c) => c !== block);
+    if (!others.every((c) => c.matches('button, [role="button"]'))) break;
+    block = p;
+  }
+  return block;
+}
+
 /** Lowest common ancestor of a set of nodes. */
 export function commonAncestor(nodes: Element[]): Element | null {
   if (!nodes.length) return null;
@@ -266,7 +282,8 @@ export function applyDom(
       const l = el.getAttribute('aria-label') || '';
       return rules.labels.storyPrefixes.some((p) => l.startsWith(p));
     });
-    const tray = bubbles.length > 1 ? commonAncestor(bubbles) : bubbles[0] ?? null;
+    const list = bubbles.length > 1 ? commonAncestor(bubbles) : bubbles[0] ?? null;
+    const tray = list ? widenToControls(list, doc) : null;
     if (tray && safeToHideBlock(tray, doc, rules)) {
       mark(tray, 'stories');
       marked.add(tray);
