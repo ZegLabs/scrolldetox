@@ -6,7 +6,10 @@
     "dev": "pnpm --filter @scrolldetox/extension dev",
     "build": "pnpm -r build",
     "test": "pnpm -r test",
-    "typecheck": "pnpm -r typecheck"
+    "typecheck": "pnpm -r typecheck",
+    "canary": "pnpm --filter @scrolldetox/canary run run",
+    "canary:login": "pnpm --filter @scrolldetox/canary run login",
+    "canary:setup": "pnpm --filter @scrolldetox/canary run setup"
   },
   "pnpm": {
     "onlyBuiltDependencies": [

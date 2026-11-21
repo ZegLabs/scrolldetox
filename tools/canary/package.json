@@ -1,0 +1,21 @@
+{
+  "name": "@scrolldetox/canary",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Daily live check of ScrollDetox against Instagram using a dedicated test account.",
+  "scripts": {
+    "setup": "playwright install chromium",
+    "login": "node src/login.ts",
+    "run": "node src/run.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "echo \"(canary runs against live Instagram: use pnpm canary)\""
+  },
+  "dependencies": {
+    "playwright": "1.65.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24",
+    "typescript": "~5.9.3"
+  }
+}
