@@ -1,7 +1,8 @@
 node_modules/
 dist/
-.output/
+.output*/
 .wxt/
 *.log
 .env
 .env.*
+tools/canary/out/

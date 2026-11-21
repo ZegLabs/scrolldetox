@@ -1,4 +1,5 @@
 import { PRODUCT_NAME, type DetoxSettings } from '@scrolldetox/core';
+import { activeRules } from '../../utils/rules';
 import { loadSettings, saveSettings } from '../../utils/storage';
 
 type OptionKey = Exclude<keyof DetoxSettings, 'enabled'>;
@@ -106,7 +107,8 @@ async function update(patch: Partial<DetoxSettings>) {
 
 async function init() {
   $('#product-name').textContent = PRODUCT_NAME;
-  $('#status').textContent = `v${browser.runtime.getManifest().version}`;
+  const { rules } = await activeRules(document);
+  $('#status').textContent = `v${browser.runtime.getManifest().version} · rules ${rules.version}`;
   settings = await loadSettings();
   const master = $<HTMLInputElement>('#enabled');
   master.checked = settings.enabled;

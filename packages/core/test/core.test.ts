@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { applyDom, classifyPost, decideRoute, decideRouteOnChange, DEFAULT_CONFIG, DEFAULT_SETTINGS, HIDE_ATTR, normalizeSettings } from '../src';
+import { applyDom, classifyPost, decideRoute, decideRouteOnChange, BUNDLED_RULES, DEFAULT_SETTINGS, HIDE_ATTR, normalizeSettings } from '../src';
 
 const S = DEFAULT_SETTINGS;
 const post = (i: number) => document.querySelectorAll('article')[i]!;
@@ -92,14 +92,14 @@ describe('classifyPost', () => {
     return d.firstElementChild!;
   };
   it('detects labelled and structural ads', () => {
-    expect(classifyPost(el(ad), DEFAULT_CONFIG).ad).toBe(true);
-    expect(classifyPost(el(unlabelledAd), DEFAULT_CONFIG).ad).toBe(true);
-    expect(classifyPost(el(organic('friend')), DEFAULT_CONFIG).ad).toBe(false);
+    expect(classifyPost(el(ad), BUNDLED_RULES).ad).toBe(true);
+    expect(classifyPost(el(unlabelledAd), BUNDLED_RULES).ad).toBe(true);
+    expect(classifyPost(el(organic('friend')), BUNDLED_RULES).ad).toBe(false);
   });
   it('detects suggested posts and videos', () => {
-    expect(classifyPost(el(suggested), DEFAULT_CONFIG).suggested).toBe(true);
-    expect(classifyPost(el(organic('friend')), DEFAULT_CONFIG).suggested).toBe(false);
-    expect(classifyPost(el(videoPost), DEFAULT_CONFIG).video).toBe(true);
+    expect(classifyPost(el(suggested), BUNDLED_RULES).suggested).toBe(true);
+    expect(classifyPost(el(organic('friend')), BUNDLED_RULES).suggested).toBe(false);
+    expect(classifyPost(el(videoPost), BUNDLED_RULES).video).toBe(true);
   });
 });
 
@@ -118,7 +118,7 @@ describe('applyDom', () => {
   const hidden = () => Array.from(document.querySelectorAll(`[${HIDE_ATTR}]`)).map((e) => e.getAttribute(HIDE_ATTR));
 
   it('hides ads and suggested posts, keeps friends', () => {
-    applyDom(document, S, DEFAULT_CONFIG, '/');
+    applyDom(document, S, BUNDLED_RULES, '/');
     const posts = [0, 1, 2, 3].map(post);
     expect(posts[0]!.hasAttribute(HIDE_ATTR)).toBe(false);
     expect(posts[1]!.getAttribute(HIDE_ATTR)).toBe('ad');
@@ -130,26 +130,26 @@ describe('applyDom', () => {
   });
 
   it('leaves posts alone outside the home feed', () => {
-    applyDom(document, S, DEFAULT_CONFIG, '/p/SOMEPOST/');
+    applyDom(document, S, BUNDLED_RULES, '/p/SOMEPOST/');
     expect(hidden().filter((r) => r === 'ad' || r === 'suggested')).toEqual([]);
   });
 
   it('does not hide a friend whose caption is just "Ad"', () => {
     document.querySelector('.feed')!.innerHTML = captionSaysAd;
-    applyDom(document, S, DEFAULT_CONFIG, '/');
+    applyDom(document, S, BUNDLED_RULES, '/');
     expect(hidden()).not.toContain('ad');
   });
 
   it('honours optional toggles and is reversible', () => {
-    applyDom(document, { ...S, hideStories: true, hideFeedVideos: true }, DEFAULT_CONFIG, '/');
+    applyDom(document, { ...S, hideStories: true, hideFeedVideos: true }, BUNDLED_RULES, '/');
     expect(document.querySelector('.tray')!.getAttribute(HIDE_ATTR)).toBe('stories');
     expect(post(3).getAttribute(HIDE_ATTR)).toBe('video');
 
-    applyDom(document, { ...S, hideStories: false }, DEFAULT_CONFIG, '/');
+    applyDom(document, { ...S, hideStories: false }, BUNDLED_RULES, '/');
     expect(document.querySelector('.tray')!.hasAttribute(HIDE_ATTR)).toBe(false);
     expect(post(3).hasAttribute(HIDE_ATTR)).toBe(false);
 
-    applyDom(document, { ...S, enabled: false }, DEFAULT_CONFIG, '/');
+    applyDom(document, { ...S, enabled: false }, BUNDLED_RULES, '/');
     expect(hidden()).toEqual([]);
     expect(document.documentElement.hasAttribute('data-sd-reels')).toBe(false);
   });
@@ -157,10 +157,10 @@ describe('applyDom', () => {
   it('hides the explore grid but keeps the search box', () => {
     document.body.innerHTML = `<main><div><div class="search"><input placeholder="Search"></div>
       <div class="grid"><a href="/p/A/"><img></a><a href="/reel/B/"><img></a><a href="/p/C/"><img></a></div></div></main>`;
-    applyDom(document, S, DEFAULT_CONFIG, '/explore/');
+    applyDom(document, S, BUNDLED_RULES, '/explore/');
     expect(document.querySelector('.grid')!.getAttribute(HIDE_ATTR)).toBe('explore');
     expect(document.querySelector('.search')!.hasAttribute(HIDE_ATTR)).toBe(false);
-    applyDom(document, S, DEFAULT_CONFIG, '/some.user/');
+    applyDom(document, S, BUNDLED_RULES, '/some.user/');
     expect(document.querySelector('.grid')!.hasAttribute(HIDE_ATTR)).toBe(false);
   });
 });

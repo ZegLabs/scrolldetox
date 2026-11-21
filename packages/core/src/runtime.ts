@@ -1,5 +1,5 @@
-import { DEFAULT_CONFIG, type SelectorConfig } from './config';
-import { applyDom, BASE_CSS, clearMarks } from './dom';
+import { applyDom, BASE_CSS, clearMarks, createGuardState } from './dom';
+import { BUNDLED_RULES, type Rules } from './rules';
 import { decideRoute, decideRouteOnChange } from './routes';
 import { normalizeSettings, type DetoxSettings } from './settings';
 
@@ -7,7 +7,8 @@ const STYLE_ID = 'sd-style';
 
 export interface DetoxController {
   update(settings: Partial<DetoxSettings>): void;
-  setConfig(config: SelectorConfig): void;
+  /** Swap in new (already accepted) rules, e.g. after a remote update. */
+  setRules(rules: Rules): void;
   stop(): void;
 }
 
@@ -19,11 +20,13 @@ export interface DetoxController {
 export function startDetox(
   win: Window,
   initial: Partial<DetoxSettings> = {},
-  config: SelectorConfig = DEFAULT_CONFIG,
+  initialRules: Rules = BUNDLED_RULES,
 ): DetoxController {
   const doc = win.document;
   let settings = normalizeSettings(initial);
-  let cfg = config;
+  let rules = initialRules;
+  let guard = createGuardState();
+  let guardPage = '';
   let scheduled = false;
   let lastHref = '';
   let stopped = false;
@@ -41,7 +44,7 @@ export function startDetox(
     const href = win.location.href;
     if (href === lastHref) return false;
     lastHref = href;
-    const d = prev ? decideRouteOnChange(href, prev, settings) : decideRoute(href, settings);
+    const d = prev ? decideRouteOnChange(href, prev, settings, rules) : decideRoute(href, settings, rules);
     if (d.action === 'redirect') {
       const current = win.location.pathname + win.location.search;
       if (d.to !== current) {
@@ -57,7 +60,13 @@ export function startDetox(
     if (stopped) return;
     ensureStyle();
     if (checkRoute()) return;
-    applyDom(doc, settings, cfg, win.location.pathname);
+    // Guards measure one page at a time (Following feed vs algorithmic feed behave differently).
+    const page = win.location.pathname + win.location.search;
+    if (page !== guardPage) {
+      guardPage = page;
+      guard = createGuardState();
+    }
+    applyDom(doc, settings, rules, { pathname: win.location.pathname, search: win.location.search }, guard);
   }
 
   function schedule() {
@@ -96,8 +105,9 @@ export function startDetox(
       if (checkRoute(prev)) return;
       pass();
     },
-    setConfig(next) {
-      cfg = next;
+    setRules(next) {
+      rules = next;
+      guard = createGuardState();
       clearMarks(doc);
       pass();
     },
