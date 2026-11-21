@@ -15,7 +15,7 @@ const walk = (d) => readdirSync(d).flatMap((f) => (statSync(join(d, f)).isDirect
 const files = walk(DIST);
 const rel = (f) => f.slice(DIST.length).replace(/\\/g, '/');
 
-for (const need of ['/index.html', '/privacy/index.html', '/404.html', '/styles.css', '/favicon.svg', '/og.png', '/robots.txt', '/sitemap.xml', '/_headers', '/rules/v1/index.json']) {
+for (const need of ['/index.html', '/privacy/index.html', '/support/index.html', '/404.html', '/styles.css', '/favicon.svg', '/og.png', '/robots.txt', '/sitemap.xml', '/_headers', '/rules/v1/index.json']) {
   if (!existsSync(join(DIST, need))) err(`missing ${need}`);
 }
 

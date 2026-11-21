@@ -68,7 +68,7 @@ Support: support@zeglabs.com
 
 **Additional fields**
 - Official URL / Homepage: `https://scrolldetox.zeglabs.com/`
-- Support URL: `https://scrolldetox.zeglabs.com/` (support email is on the page)
+- Support URL: `https://scrolldetox.zeglabs.com/support/`
 
 ## 3. Privacy practices tab
 
