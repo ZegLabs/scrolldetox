@@ -12,7 +12,7 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from 'playwright';
-import { goto, launch, loginState, setSettings, type Session } from './browser.ts';
+import { goto, launch, loginState, setRemoteRules, setSettings, type Session } from './browser.ts';
 import { SCENARIOS, type Check, type ScenarioResult } from './checks.ts';
 import { EXIT, EXTENSION_OUT, EXTENSION_PKG, FIXTURES_DIR, IG, OUT_ROOT, REPO, RULES_FILE } from './config.ts';
 import { sanitizePage } from './sanitize.ts';
@@ -92,6 +92,8 @@ try {
 const { page, worker, context } = session;
 
 try {
+  // The profile persists between runs: clear anything left behind so we always test the repo's rules.
+  await setRemoteRules(worker, null);
   await setSettings(worker, {});
   await goto(page, IG + '/', 2000);
   await stopIfLoggedOut();

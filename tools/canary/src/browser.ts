@@ -30,12 +30,33 @@ export async function launch(opts: { headless?: boolean; withExtension?: boolean
   return { context, page, worker: worker as Worker };
 }
 
+/** MV3 service workers get suspended when idle; an in-flight call can fail once. Retry it. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function inWorker(worker: Worker, fn: (arg: any) => Promise<void>, arg: unknown) {
+  try {
+    await worker.evaluate(fn, arg);
+  } catch (e) {
+    if (!/Service worker restarted|Target closed|Execution context was destroyed/i.test(String(e))) throw e;
+    await worker.evaluate(fn, arg);
+  }
+}
+
+type ChromeStorage = { chrome: { storage: Record<'sync' | 'local', { set(v: object): Promise<void>; remove(k: string): Promise<void> }> } };
+
 /** Write extension settings the same way the popup does; unspecified keys use defaults. */
 export async function setSettings(worker: Worker, settings: Record<string, boolean>) {
-  await worker.evaluate(async (s) => {
-    const c = (globalThis as unknown as { chrome: { storage: { sync: { set(v: object): Promise<void> } } } }).chrome;
-    await c.storage.sync.set({ settings: s });
+  await inWorker(worker, async (s) => {
+    await (globalThis as unknown as ChromeStorage).chrome.storage.sync.set({ settings: s });
   }, settings);
+}
+
+/** Simulate a published rules download (what the background script stores), or clear it with null. */
+export async function setRemoteRules(worker: Worker, rules: object | null) {
+  await inWorker(worker, async (r) => {
+    const local = (globalThis as unknown as ChromeStorage).chrome.storage.local;
+    if (r === null) await local.remove('remoteRules');
+    else await local.set({ remoteRules: r });
+  }, rules);
 }
 
 /**

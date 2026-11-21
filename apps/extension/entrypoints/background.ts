@@ -26,7 +26,10 @@ async function refreshRules() {
 export default defineBackground(() => {
   browser.runtime.onInstalled.addListener(() => void refreshRules());
   browser.runtime.onStartup.addListener(() => void refreshRules());
-  browser.alarms.create(ALARM, { periodInMinutes: REFRESH_MINUTES });
+  // Re-creating an alarm restarts its timer, and the service worker wakes up often; create once.
+  void browser.alarms.get(ALARM).then((existing) => {
+    if (!existing) browser.alarms.create(ALARM, { periodInMinutes: REFRESH_MINUTES });
+  });
   browser.alarms.onAlarm.addListener((a) => {
     if (a.name === ALARM) void refreshRules();
   });

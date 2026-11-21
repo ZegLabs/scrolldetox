@@ -71,3 +71,35 @@ describe('over-hiding guards', () => {
     expect(hidden('ad')).toBe(0);
   });
 });
+
+describe('page-level blocks can never swallow the page', () => {
+  const page = `
+    <nav><a href="/">Home</a><a href="/direct/inbox/">Messages</a></nav>
+    <main>
+      <div class="tray"><div aria-label="Story by a"></div></div>
+      ${organic(1)}${organic(2)}
+      <div class="side"><span>Suggested for you</span><a href="/explore/people/">See all</a></div>
+    </main>`;
+
+  it('a sidebar boundary that matches nothing does not hide the feed', () => {
+    document.body.innerHTML = page;
+    const rules = { ...BUNDLED_RULES, selectors: { ...BUNDLED_RULES.selectors, sidebarBoundary: 'a[href="/nothing/"]' } };
+    applyDom(document, S, rules, '/', createGuardState());
+    expect(document.querySelector('main')!.hasAttribute(HIDE_ATTR)).toBe(false);
+    expect(document.querySelectorAll(`article[${HIDE_ATTR}]`).length).toBe(0);
+    expect(document.querySelector('nav')!.closest(`[${HIDE_ATTR}]`)).toBeNull();
+  });
+
+  it('a single story bubble whose parent holds the feed does not hide the feed', () => {
+    document.body.innerHTML = `<main><div aria-label="Story by a"></div>${organic(1)}</main>`;
+    applyDom(document, { ...S, hideStories: true }, BUNDLED_RULES, '/', createGuardState());
+    expect(document.querySelector('main')!.hasAttribute(HIDE_ATTR)).toBe(false);
+  });
+
+  it('an Explore grid that would include the search box is never hidden as a block', () => {
+    document.body.innerHTML = `<main><div class="wrap"><input placeholder="Search"><a href="/p/A/"><img></a><a href="/p/B/"><img></a></div></main>`;
+    applyDom(document, S, BUNDLED_RULES, '/explore/', createGuardState());
+    expect(document.querySelector('.wrap')!.hasAttribute(HIDE_ATTR)).toBe(false);
+    expect(document.querySelector('input')!.closest(`[${HIDE_ATTR}]`)).toBeNull();
+  });
+});

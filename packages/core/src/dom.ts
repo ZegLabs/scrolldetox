@@ -134,6 +134,22 @@ export function postHideReason(c: PostClassification, s: DetoxSettings): HideRea
 
 const PAGE_LEVEL = new Set(['stories', 'sidebar', 'explore', 'reels']);
 
+/**
+ * Hard limit for page-level blocks (stories tray, sidebar, Explore grid), in code so no rules
+ * update can bypass it: never hide a container that holds the feed, navigation, search or DMs.
+ * Protects against a bad selector or a layout change making a "climb to the block" walk too far.
+ */
+function safeToHideBlock(el: Element, doc: Document, rules: Rules): boolean {
+  if (el === doc.body || el === doc.documentElement) return false;
+  if (el.matches('main, nav') || el.querySelector('main, nav, article, a[href="/direct/inbox/"], a[href="/"]')) return false;
+  try {
+    if (el.querySelector(rules.selectors.searchInput)) return false;
+  } catch {
+    return false;
+  }
+  return true;
+}
+
 /** Lowest common ancestor of a set of nodes. */
 export function commonAncestor(nodes: Element[]): Element | null {
   if (!nodes.length) return null;
@@ -251,7 +267,7 @@ export function applyDom(
       return rules.labels.storyPrefixes.some((p) => l.startsWith(p));
     });
     const tray = bubbles.length > 1 ? commonAncestor(bubbles) : bubbles[0] ?? null;
-    if (tray && !tray.querySelector(rules.selectors.post) && tray !== doc.body && tray !== doc.documentElement) {
+    if (tray && safeToHideBlock(tray, doc, rules)) {
       mark(tray, 'stories');
       marked.add(tray);
     }
@@ -268,7 +284,7 @@ export function applyDom(
       ) {
         block = block.parentElement;
       }
-      if (block !== seeAll) {
+      if (block !== seeAll && safeToHideBlock(block, doc, rules)) {
         mark(block, 'sidebar');
         marked.add(block);
       }
@@ -280,7 +296,7 @@ export function applyDom(
     const tiles = Array.from(main.querySelectorAll(rules.selectors.exploreTile));
     const search = doc.querySelector(rules.selectors.searchInput);
     const grid = commonAncestor(tiles);
-    if (grid && grid !== main && !(search && grid.contains(search))) {
+    if (grid && grid !== main && !(search && grid.contains(search)) && safeToHideBlock(grid, doc, rules)) {
       mark(grid, 'explore');
       marked.add(grid);
     } else {

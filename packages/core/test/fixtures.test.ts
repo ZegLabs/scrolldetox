@@ -101,7 +101,7 @@ describe.each(files)('fixture %s', (file) => {
       expect(a.closest(`[${HIDE_ATTR}]`), `nav link ${a.getAttribute('href')} must stay visible`).toBeNull();
     });
     if (meta.path.startsWith('/direct/')) {
-      expect(document.querySelectorAll(`main [${HIDE_ATTR}]`).length, 'nothing in DMs is hidden').toBe(0);
+      expect(document.querySelectorAll(`main [${HIDE_ATTR}]:not([${HIDE_ATTR}="reels"])`).length, 'nothing in DMs is hidden').toBe(0);
     }
   });
 });

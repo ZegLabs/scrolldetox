@@ -1,6 +1,7 @@
 import type { Page, Worker } from 'playwright';
-import { goto, setSettings } from './browser.ts';
-import { IG } from './config.ts';
+import { readFileSync } from 'node:fs';
+import { goto, setRemoteRules, setSettings } from './browser.ts';
+import { IG, RULES_FILE } from './config.ts';
 
 export type Status = 'pass' | 'fail' | 'inconclusive';
 
@@ -231,7 +232,8 @@ export async function explore(page: Page, worker: Worker): Promise<ScenarioResul
 export async function directMessages(page: Page, worker: Worker): Promise<ScenarioResult> {
   await setSettings(worker, {});
   await open(page, '/direct/inbox/');
-  const marks = await count(page, 'main [data-sd-hide]');
+  // The Reels nav link is hidden on every page by design; anything else in DMs is a bug.
+  const marks = await count(page, 'main [data-sd-hide]:not([data-sd-hide="reels"])');
   const st = await engineState(page);
   return {
     scenario: 'direct-messages',
@@ -240,4 +242,45 @@ export async function directMessages(page: Page, worker: Worker): Promise<Scenar
   };
 }
 
-export const SCENARIOS = { followingFeed, homeFeed, reels, explore, directMessages };
+/**
+ * The update path that makes fixes instant: published rules must be picked up by open tabs and on
+ * reload, and rules the gate rejects must fall back to the built-in copy.
+ */
+export async function remoteRules(page: Page, worker: Worker): Promise<ScenarioResult> {
+  const bundled = JSON.parse(readFileSync(RULES_FILE, 'utf8'));
+  const v = bundled.version as number;
+  const active = () => page.evaluate(() => document.documentElement.getAttribute('data-sd-rules'));
+  const waitFor = (want: number) =>
+    page
+      .waitForFunction((w) => document.documentElement.getAttribute('data-sd-rules') === String(w), want, { timeout: 8000 })
+      .then(() => true)
+      .catch(() => false);
+
+  await setSettings(worker, {});
+  await setRemoteRules(worker, null);
+  await open(page, '/direct/inbox/');
+  const before = await active();
+
+  await setRemoteRules(worker, { ...bundled, version: v + 1 });
+  const live = await waitFor(v + 1);
+  await open(page, '/direct/inbox/');
+  const afterReload = await active();
+
+  const broken = { ...bundled, version: v + 2, selectors: { ...bundled.selectors, post: '*' } };
+  await setRemoteRules(worker, broken);
+  const fellBack = await waitFor(v);
+
+  await setRemoteRules(worker, null);
+  return {
+    scenario: 'remote-rules',
+    metrics: { bundled: v, before, afterReload },
+    checks: [
+      check('starts on the built-in rules', before === String(v), `active ${before}`),
+      check('open tabs switch to newly published rules', live, `expected ${v + 1}`),
+      check('published rules survive a reload', afterReload === String(v + 1), `active ${afterReload}`),
+      check('unsafe published rules are rejected (falls back to built-in)', fellBack, `expected ${v}`),
+    ],
+  };
+}
+
+export const SCENARIOS = { remoteRules, followingFeed, homeFeed, reels, explore, directMessages };
