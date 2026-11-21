@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+Disallow: /rules/
+Sitemap: https://scrolldetox.zeglabs.com/sitemap.xml
