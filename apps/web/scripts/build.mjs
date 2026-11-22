@@ -76,6 +76,8 @@ writeFileSync(
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
   Content-Security-Policy: default-src 'self'; script-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'
+/sitemap.xml
+  ! Content-Security-Policy
 /rules/*
   Cache-Control: no-cache
   Access-Control-Allow-Origin: *
