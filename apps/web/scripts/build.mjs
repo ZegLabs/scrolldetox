@@ -78,7 +78,9 @@ writeFileSync(
   Content-Security-Policy: default-src 'self'; script-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'
 /sitemap.xml
   ! Content-Security-Policy
-/rules/*
+${['/favicon.ico', '/favicon-32.png', '/icon-128.png', '/og.png', '/img/*'].map((p) => `${p}
+  ! Content-Security-Policy
+`).join('')}/rules/*
   Cache-Control: no-cache
   Access-Control-Allow-Origin: *
 `,
