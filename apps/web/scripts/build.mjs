@@ -4,6 +4,7 @@
  *  - /rules/v1/<platform>.json, copied from packages/platforms/<platform>/rules/rules.json
  *    (what every installed extension downloads; validated by the platform tests in CI before deploy)
  */
+import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -81,13 +82,30 @@ writeFileSync(
 `,
 );
 writeFileSync(join(DIST, 'robots.txt'), `User-agent: *\nAllow: /\nDisallow: /rules/\nSitemap: ${SITE}/sitemap.xml\n`);
+// <lastmod> = last commit that touched the page's source (today if it has uncommitted changes or git is unavailable).
+const lastmod = (srcFile) => {
+  const today = new Date().toISOString().slice(0, 10);
+  try {
+    const opts = { cwd: SRC, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] };
+    if (execFileSync('git', ['status', '--porcelain', '--', srcFile], opts).trim()) return today;
+    return execFileSync('git', ['log', '-1', '--format=%cs', '--', srcFile], opts).trim() || today;
+  } catch {
+    return today;
+  }
+};
+const pages = [
+  ['/', 'index.html'],
+  ['/privacy/', 'privacy/index.html'],
+  ['/support/', 'support/index.html'],
+];
 writeFileSync(
   join(DIST, 'sitemap.xml'),
   `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>${SITE}/</loc></url>
-  <url><loc>${SITE}/privacy/</loc></url>
-  <url><loc>${SITE}/support/</loc></url>
+${pages.map(([path, file]) => `  <url>
+    <loc>${SITE}${path}</loc>
+    <lastmod>${lastmod(file)}</lastmod>
+  </url>`).join('\n')}
 </urlset>
 `,
 );
