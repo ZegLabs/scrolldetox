@@ -15,7 +15,7 @@ const SRC = join(ROOT, 'src');
 const DIST = join(ROOT, 'dist');
 const SITE = 'https://scrolldetox.zeglabs.com';
 /** Bump when the privacy policy text changes (not on every build). */
-const PRIVACY_UPDATED = '21 November 2026';
+const PRIVACY_UPDATED = '23 November 2026';
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -75,7 +75,7 @@ writeFileSync(
   `/*
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
-  Content-Security-Policy: default-src 'self'; script-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; script-src https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com; object-src 'none'; base-uri 'none'; frame-ancestors 'none'
 /sitemap.xml
   ! Content-Security-Policy
 ${['/favicon.ico', '/favicon-32.png', '/icon-128.png', '/og.png', '/img/*'].map((p) => `${p}
