@@ -32,7 +32,10 @@ for (const f of files.filter((x) => x.endsWith('.html'))) {
   // "no tracking" promise and the CSP.
   for (const m of html.matchAll(/<script(?![^>]*application\/ld\+json)[^>]*>/g)) err(`${name}: executable <script> found: ${m[0]}`);
   for (const m of html.matchAll(/(?:src|href)="(https?:\/\/[^"]+)"/g)) {
-    if (!/^https:\/\/(scrolldetox\.zeglabs\.com|zeglabs\.com)\//.test(m[1])) err(`${name}: external resource ${m[1]}`);
+    if (/^https:\/\/(scrolldetox\.zeglabs\.com|zeglabs\.com)\//.test(m[1])) continue;
+    // Plain <a> links (not loaded resources) to the extension's store listing are fine.
+    if (/^https:\/\/chromewebstore\.google\.com\/detail\/jmpagibjgeamnebabojabeecaocajehi$/.test(m[1]) && /<a\s[^>]*$/.test(html.slice(0, m.index))) continue;
+    err(`${name}: external resource ${m[1]}`);
   }
   for (const m of html.matchAll(/href="(\/[^"#]*)(#[^"]*)?"/g)) {
     const path = m[1];
